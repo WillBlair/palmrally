@@ -390,12 +390,20 @@ musicBtn.addEventListener('click', () => {
         audioCtx.resume();
     }
     
-    if (backgroundMusic.paused) {
-        backgroundMusic.play();
-        musicBtn.textContent = "Music: On";
+    // Check if audio file is available
+    if (backgroundMusic.src) {
+        if (backgroundMusic.paused) {
+            backgroundMusic.play().catch(() => {
+                console.log('Audio playback failed - no audio file available');
+                musicBtn.textContent = "Music: Unavailable";
+            });
+            musicBtn.textContent = "Music: On";
+        } else {
+            backgroundMusic.pause();
+            musicBtn.textContent = "Music: Off";
+        }
     } else {
-        backgroundMusic.pause();
-        musicBtn.textContent = "Music: Off";
+        musicBtn.textContent = "Music: No File";
     }
 });
 

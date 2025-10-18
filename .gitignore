@@ -127,3 +127,8 @@ build/Release
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# Large audio files (use external hosting or Git LFS)
+assets/*.mp3
+assets/*.wav
+assets/*.m4a

@@ -28,29 +28,11 @@ A hand-tracking Pong game built with HTML5 Canvas, MediaPipe, and Web Audio API.
 - **Graphics**: HTML5 Canvas with perspective-based rendering
 - **AI**: Adaptive AI with configurable speed and reaction ranges
 
-## Setup Instructions
+## Play the Game
 
-1. **Clone the Repository**:
-   ```bash
-   git clone https://github.com/yourusername/palmrally.git
-   cd palmrally
-   ```
+You can play the game live at:
 
-2. **Open in Browser**:
-   - Simply open `index.html` in a modern web browser
-   - Or serve it using a local web server:
-     ```bash
-     # Using Python
-     python -m http.server 8000
-     
-     # Using Node.js
-     npx serve .
-     ```
-
-3. **Requirements**:
-   - Modern web browser with WebRTC support
-   - Webcam/camera access
-   - HTTPS connection (required for camera access in production)
+### **[https://palmrally.com](https://palmrally.com)**
 
 ## Game Mechanics
 

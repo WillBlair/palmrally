@@ -18,6 +18,10 @@ const volumeSlider = document.getElementById('volumeSlider');
 const backgroundMusic = document.getElementById('backgroundMusic');
 const startBtn = document.getElementById('startBtn');
 const introOverlay = document.getElementById('introOverlay');
+const instructionsOverlay = document.getElementById('instructionsOverlay');
+const cameraErrorOverlay = document.getElementById('cameraErrorOverlay');
+const playBtn = document.getElementById('playBtn');
+const retryCameraBtn = document.getElementById('retryCameraBtn');
 
 // --- Helper Functions ---
 const perspectiveFactor = (y) => (0.2 + 0.8 * (y / gameCanvas.height));
@@ -77,6 +81,8 @@ let storedBallSpeedY = 0;
 const player = { x: 0, y: 0, width: 100, height: 20, score: 0, targetX: 0 };
 const ai = { x: 0, y: 0, width: 168, height: 20, score: 0, display: {}, reactionOffset: 0 };
 const ball = { x: 0, y: 0, radius: 10, speedX: 5, speedY: 5, isMoving: true };
+let cameraStream = null;
+let videoProcessId = null;
 
 function initializeGame() {
     gameCanvas.width = 800;
@@ -107,14 +113,14 @@ function resetBall(isRestart = false) {
     } else {
         serveDirection = Math.sign(ball.speedY);
     }
-    
+
     // Set a new random reaction offset for the AI
     ai.reactionOffset = (Math.random() - 0.5) * aiReactionRange;
 
     setTimeout(() => {
         ball.x = gameCanvas.width / 2;
         ball.y = gameCanvas.height / 2;
-        
+
         ball.speedX = 0;
         ball.speedY = INITIAL_BALL_SPEED * serveDirection;
         ball.isMoving = true;
@@ -205,8 +211,8 @@ function update() {
     ai.display.height = ai.height * aiPerspective;
     ai.display.x = ai.x + (ai.width - ai.display.width) / 2;
     // ---
-    
-    
+
+
 
     // Move ball
     ball.x += ball.speedX;
@@ -248,10 +254,10 @@ function update() {
 
         let angleRad = PADDLE_BOUNCE_ANGLE * collidePoint;
         let direction = (selectedPlayer === ai) ? 1 : -1;
-        
+
         // --- New Speed Calculation ---
-        let currentSpeed = Math.sqrt(ball.speedX**2 + ball.speedY**2);
-        
+        let currentSpeed = Math.sqrt(ball.speedX ** 2 + ball.speedY ** 2);
+
         // Increase speed by a percentage on each paddle hit
         currentSpeed *= PADDLE_SPEED_INCREASE;
 
@@ -263,10 +269,10 @@ function update() {
         // Apply the new speed to the calculated angle
         ball.speedX = currentSpeed * Math.sin(angleRad);
         ball.speedY = direction * currentSpeed * Math.cos(angleRad);
-        
+
         playSound('paddle');
     }
-    
+
     // AI movement with reaction offset
     let targetPos = ball.x + ai.reactionOffset - ai.width / 2;
     ai.x += (targetPos - ai.x) * aiSpeed;
@@ -320,7 +326,7 @@ function gameLoop() {
 
     // Scale ball based on depth
     const ballRadius = ball.radius * perspectiveFactor(ball.y);
-    
+
     // Draw paddles and ball
     drawRect(player.x, player.y, player.width, player.height, '#FFFFFF');
     drawRect(ai.display.x, ai.y, ai.display.width, ai.display.height, '#FFFFFF');
@@ -346,17 +352,17 @@ function updateSelectedButton(selectedBtn) {
 }
 
 // Difficulty selection
-easyBtn.addEventListener('click', () => { 
+easyBtn.addEventListener('click', () => {
     aiSpeed = 0.0675675;
     aiReactionRange = 40;
     updateSelectedButton(easyBtn);
 });
-mediumBtn.addEventListener('click', () => { 
+mediumBtn.addEventListener('click', () => {
     aiSpeed = 0.24420825;
     aiReactionRange = 28;
     updateSelectedButton(mediumBtn);
 });
-hardBtn.addEventListener('click', () => { 
+hardBtn.addEventListener('click', () => {
     aiSpeed = 0.388513125;
     aiReactionRange = 14;
     updateSelectedButton(hardBtn);
@@ -389,7 +395,7 @@ musicBtn.addEventListener('click', () => {
     if (audioCtx.state === 'suspended') {
         audioCtx.resume();
     }
-    
+
     // Check if audio file is available
     if (backgroundMusic.src) {
         if (backgroundMusic.paused) {
@@ -433,7 +439,7 @@ function onResults(results) {
 
     // Control paddle
     if (isPaused) return;
-    
+
     if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
         const landmarks = results.multiHandLandmarks[0];
         const wristX = landmarks[0].x;
@@ -443,11 +449,11 @@ function onResults(results) {
 
         // Increase sensitivity by 110%
         const sensitivity = 2.415;
-        
+
         // Center the normalized value, apply sensitivity, then re-center and scale
         const sensitiveNormX = 0.5 + (normX - 0.5) * sensitivity;
         const newX = sensitiveNormX * (gameCanvas.width - player.width);
-        
+
         // Clamp the paddle position and set target for smoothing
         player.targetX = Math.max(0, Math.min(newX, gameCanvas.width - player.width));
     }
@@ -474,22 +480,67 @@ hands.setOptions({
 
 hands.onResults(onResults);
 
-const camera = new Camera(videoElement, {
-    onFrame: async () => {
-        await hands.send({ image: videoElement });
-    },
-    width: 640,
-    height: 480
-});
+// Replaced Camera class with manual getUserMedia to handle permissions better
+async function startCamera() {
+    // Ensure any previous stream is fully stopped before starting a new one
+    stopCamera();
 
-function startFromIntro() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                width: 640,
+                height: 480
+            }
+        });
+        cameraStream = stream; // Store for cleanup
+        videoElement.srcObject = stream;
+        await videoElement.play();
+
+        // Start processing loop
+        async function processVideo() {
+            if (videoElement.paused || videoElement.ended) return;
+            await hands.send({ image: videoElement });
+            videoProcessId = requestAnimationFrame(processVideo);
+        }
+        processVideo();
+        return true;
+    } catch (err) {
+        console.error("Camera permission error:", err);
+        return false;
+    }
+}
+
+async function startFromIntro(isRetry = false) {
     // Unlock audio context on user gesture
     if (audioCtx.state === 'suspended') {
         audioCtx.resume();
     }
 
-    // Start camera so paddle can be positioned during countdown
-    camera.start();
+    // Try to start camera
+    const cameraSuccess = await startCamera();
+
+    if (!cameraSuccess) {
+        // Show error overlay if camera failed
+        if (instructionsOverlay) instructionsOverlay.style.display = 'none';
+        if (cameraErrorOverlay) {
+            cameraErrorOverlay.style.display = 'flex';
+
+            // If this was a retry that failed, emphasize the help text
+            const helpText = cameraErrorOverlay.querySelector('p:last-child');
+            if (isRetry && helpText) {
+                helpText.style.color = '#ff4444';
+                helpText.style.fontWeight = 'bold';
+                helpText.innerHTML = "⚠️ ACCESS BLOCKED<br>Click the 🔒 or 📷 icon in your address bar to reset permissions, then reload.";
+            }
+
+            // Reset button text
+            if (retryCameraBtn) retryCameraBtn.textContent = "TRY AGAIN";
+        }
+        return;
+    }
+
+    // Hide error overlay if successful
+    if (cameraErrorOverlay) cameraErrorOverlay.style.display = 'none';
 
     // Initialize scene and set default difficulty visual
     initializeGame();
@@ -502,9 +553,60 @@ function startFromIntro() {
     gameLoop();
 }
 
-if (startBtn && introOverlay) {
+if (startBtn && introOverlay && instructionsOverlay && playBtn) {
     startBtn.addEventListener('click', () => {
         introOverlay.style.display = 'none';
+        instructionsOverlay.style.display = 'flex';
+    });
+
+    playBtn.addEventListener('click', () => {
+        instructionsOverlay.style.display = 'none';
         startFromIntro();
     });
+
+    if (retryCameraBtn && cameraErrorOverlay) {
+        retryCameraBtn.addEventListener('click', () => {
+            // Show loading state
+            retryCameraBtn.textContent = "REQUESTING...";
+
+            // Attempt to start game (which tries camera)
+            // We don't hide the overlay immediately anymore
+            startFromIntro(true);
+        });
+    }
 }
+
+// --- Camera Cleanup ---
+
+function stopCamera() {
+    // 1. Stop the animation loop if it's running
+    if (videoProcessId) {
+        cancelAnimationFrame(videoProcessId);
+        videoProcessId = null;
+    }
+
+    // 2. Pause the video element to release hardware lock
+    if (videoElement) {
+        videoElement.pause();
+        videoElement.srcObject = null;
+    }
+
+    // 3. Stop all media tracks explicitly
+    if (cameraStream) {
+        cameraStream.getTracks().forEach(track => {
+            track.stop();
+        });
+        cameraStream = null;
+    }
+
+    // 4. Close MediaPipe Hands instance to free resources
+    if (hands) {
+        try {
+            hands.close();
+        } catch (e) { console.error(e); }
+    }
+}
+
+// Ensure camera turns off when tab/window is closed
+window.addEventListener('beforeunload', stopCamera);
+window.addEventListener('pagehide', stopCamera); // For mobile/safari compatibility
